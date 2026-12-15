@@ -11,18 +11,37 @@ export const WALLET_CAP = 9;
 const MAX_EXPAND = WALLET_CAP;
 const BUDGET_MS = 50000;
 const PER_COLUMN = 7;
-const j = async (url, ms = 9000) => {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), ms);
-    try {
-        const r = await fetch(url, { signal: ctl.signal });
-        if (!r.ok)
-            throw new Error(`${r.status}`);
-        return await r.json();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// One request, with a short backoff on a 5xx or a dropped connection.
+// Reads are serialised by the caller: firing all three endpoints at once is what
+// got them rate-limited into 500s in the first place.
+const j = async (url, ms = 12000, tries = 3) => {
+    let lastErr = null;
+    for (let i = 0; i < tries; i++) {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), ms);
+        try {
+            const r = await fetch(url, { signal: ctl.signal });
+            if (!r.ok) {
+                const e = new Error(`${r.status}`);
+                e.status = r.status;
+                throw e;
+            }
+            return await r.json();
+        }
+        catch (e) {
+            lastErr = e;
+            const status = Number(e?.status || 0);
+            const retriable = !status || status >= 500;
+            if (i === tries - 1 || !retriable)
+                throw e;
+            await sleep(500 * Math.pow(3, i));
+        }
+        finally {
+            clearTimeout(timer);
+        }
     }
-    finally {
-        clearTimeout(timer);
-    }
+    throw lastErr;
 };
 function aggregate(flows) {
     const by = {};

@@ -151,7 +151,7 @@ export async function followTrail(root, chain, res, progress) {
     const rootId = 'root';
     nodes[rootId] = {
         id: rootId, address: root.toLowerCase(), label: res?.name || res?.tags?.[0] || null, cls: 'source', depth: 0,
-        valueIn: Object.values(res?.totals || {}).reduce((s, t) => s + (t.usdIn || 0), 0),
+        valueIn: Object.values(res?.totals || {}).reduce((s, t) => s + (t.usdIn || 0), 0), attrIn: outTotal,
         valueOut: outTotal, stillHolding: false,
         firstSeen: res?.window?.from || 0, lastSeen: res?.window?.to || 0, parent: null, labelSource: 'subject',
     };
@@ -208,12 +208,19 @@ export async function followTrail(root, chain, res, progress) {
             if (!nodes[id]) {
                 nodes[id] = {
                     id, address: k.addr, label: k.label?.label || k.label?.entity || null, cls, depth: cur.depth + 1,
-                    valueIn: k.usd, valueOut: null, stillHolding: false, firstSeen: k.firstTs, lastSeen: k.lastTs,
+                    valueIn: k.usd, attrIn: 0, valueOut: null, stillHolding: false, firstSeen: k.firstTs, lastSeen: k.lastTs,
                     parent: cur.id, labelSource: k.label?.label ? 'explorer tag' : (cat !== 'eoa' ? 'heuristic' : 'none'),
                 };
             }
             else {
                 nodes[id].valueIn += k.usd;
+            }
+            {
+                const parent = nodes[cur.id];
+                // share of this parent's OUTFLOW that is subject money: its own pre-existing
+                // funds must not inflate what the subject sent downstream
+                const frac = cur.id === rootId ? 1 : Math.min(1, (parent.attrIn || 0) / Math.max(1, parent.valueOut || parent.valueIn));
+                nodes[id].attrIn = (nodes[id].attrIn || 0) + k.usd * frac;
             }
             edges.push({ from: cur.id, to: id, value: k.usd, txCount: k.txCount, firstTs: k.firstTs, lastTs: k.lastTs });
             const isTerminal = cls !== 'wallet';
@@ -239,6 +246,7 @@ export async function followTrail(root, chain, res, progress) {
             const val = rest.reduce((s, k) => s + k.usd, 0);
             nodes[id] = {
                 id, address: '', label: `${rest.length} smaller paths`, cls: 'wallet', depth: cur.depth + 1, valueIn: val,
+                attrIn: val * (cur.id === rootId ? 1 : Math.min(1, (nodes[cur.id].attrIn || 0) / Math.max(1, nodes[cur.id].valueOut || nodes[cur.id].valueIn))),
                 valueOut: null, stillHolding: true, firstSeen: Math.min(...rest.map((r) => r.firstTs)), lastSeen: Math.max(...rest.map((r) => r.lastTs)),
                 parent: cur.id, lostReason: 'bundled: below the per-column cut', labelSource: 'aggregate',
             };
@@ -251,7 +259,7 @@ export async function followTrail(root, chain, res, progress) {
     const terminalNodes = Object.values(nodes).filter((n) => STOP_CLASSES.includes(n.cls) || n.cls === 'lost');
     // Count each unit of value once: only stops reached directly from the subject set the
     // headline, because a deeper stop's money is already inside its parent's amount.
-    const reached = Math.min(outTotal, terminalNodes.filter((n) => REACHED_CLASSES.includes(n.cls) && n.depth === 1).reduce((s, n) => s + n.valueIn, 0));
+    const reached = Math.min(outTotal, terminalNodes.filter((n) => REACHED_CLASSES.includes(n.cls)).reduce((s, n) => s + Math.min(n.attrIn || 0, n.valueIn), 0));
     const pathOf = (n) => {
         const path = [];
         const values = [];
@@ -281,7 +289,8 @@ export async function followTrail(root, chain, res, progress) {
         .sort((a, b) => b.valueIn - a.valueIn)
         .map((n, i) => {
         const p = pathOf(n);
-        return { id: n.id, rank: i + 1, node: n, path: p.path, values: p.values, timestamps: p.times, share: outTotal > 0 ? n.valueIn / outTotal : 0, reason: reasonFor(n) };
+        const attributed = Math.min(n.attrIn || 0, n.valueIn);
+        return { id: n.id, rank: i + 1, node: n, path: p.path, values: p.values, timestamps: p.times, share: outTotal > 0 ? attributed / outTotal : 0, attributed, received: n.valueIn, reason: reasonFor(n) };
     });
     const lanes = terminals.filter((t) => t.node.cls === 'bridge').slice(0, 3).map((t) => {
         const dest = BRIDGE_DEST[t.node.address] || null;

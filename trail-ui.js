@@ -82,8 +82,9 @@ function layout(trail) {
     const merged = {};
     for (const n of nodes) {
         const k = drawId(n);
-        const e = merged[k] = merged[k] || { ...n, id: k, valueIn: 0, depth: n.depth };
+        const e = merged[k] = merged[k] || { ...n, id: k, valueIn: 0, attrIn: 0, depth: n.depth };
         e.valueIn += n.valueIn || 0;
+        e.attrIn = (e.attrIn || 0) + (n.attrIn || 0);
         e.depth = Math.min(e.depth, n.depth);
         if (n.valueOut != null)
             e.valueOut = Math.max(e.valueOut || 0, n.valueOut);
@@ -172,7 +173,7 @@ function mapSvg(trail, selectedId) {
                 parts.push(`<text x="${cx}" y="${cy - r - 8}" text-anchor="middle" font-size="11" fill="${COL.mute}">${esc(lbl.length > 23 ? `${lbl.slice(0, 22)}\u2026` : lbl)}</text>`);
         }
         if (isStop(n.cls))
-            parts.push(`<text x="${lastCol ? 1074 : cx}" y="${lastCol ? cy + 19 : cy - r - 20}" text-anchor="${lastCol ? 'end' : 'middle'}" font-size="11" font-weight="600" fill="${COL.out}">${esc(fmtUsd(n.valueIn) || '')}</text>`);
+            parts.push(`<text x="${lastCol ? 1074 : cx}" y="${lastCol ? cy + 19 : cy - r - 20}" text-anchor="${lastCol ? 'end' : 'middle'}" font-size="11" font-weight="600" fill="${COL.out}">${esc(fmtUsd(n.attrIn || n.valueIn) || '')}</text>`);
         parts.push('</g>');
     }
     parts.push('</svg>');
@@ -197,11 +198,11 @@ function railHtml(trail, selectedId) {
                 <span class="t-why">${esc(t.reason)}</span>
                 <span class="t-path">${esc(path)}</span>
             </span>
-            <span class="t-amt"><b>${esc(fmtUsd(n.valueIn) || '\u2014')}</b><span>${n.cls === 'lost' ? 'ended early' : `${Math.round(t.share * 100)}% of out`}</span></span>
+            <span class="t-amt"><b>${esc(fmtUsd(t.attributed) || '\u2014')}</b><span>${n.cls === 'lost' ? 'ended early' : `${Math.round(t.share * 100)}% of out`}</span>${t.received > (t.attributed || 0) * 1.02 ? `<span>received ${esc(fmtUsd(t.received))}</span>` : ''}</span>
         </button>`;
     }).join('');
     const lede = still > 0 ? `<div class="r-lede">Ranked by what arrived. <b>${still}</b> are still holding, so this money can still move.</div>` : '';
-    const empty = terms.length ? '' : `<div class="r-lede">Nothing reached a stopping point inside the limits on this card.</div>`;
+    const empty = terms.length ? '' : `<div class="r-lede">${trail.outTotal === 0 ? 'No outbound transfers in the window read, so there is no path to follow yet. That is the read, not the wallet: on Bitcoin only the newest 250 transfers are read, and an address whose recent history is all inbound will look like this.' : 'Nothing reached a stopping point inside the limits on this card.'}</div>`;
     return `<div class="r-head"><h2>Ranked by what arrived</h2><span class="n">${terms.length} stops</span></div>${lede}${rows}${empty}`;
 }
 function phonePathHtml(trail, selectedId) {
@@ -214,7 +215,7 @@ function phonePathHtml(trail, selectedId) {
         const cls = i === 0 ? ' is-src' : i === t.path.length - 1 ? ' is-stop' : '';
         return `<div class="pp-row${cls}"><i class="pp-dot"></i><span class="pp-main"><b>${esc(n?.label ? String(n.label).slice(0, 26) : short(n?.address || ''))}</b><em>${esc(role)}</em></span><span class="pp-amt">${esc(fmtUsd(t.values[i]) || '')}</span></div>`;
     }).join('');
-    return `<div class="pp-h">Path to ${esc(t.node.label ? String(t.node.label).slice(0, 26) : short(t.node.address))} \u00b7 ${esc(fmtUsd(t.node.valueIn))}</div>${rows}`;
+    return `<div class="pp-h">Path to ${esc(t.node.label ? String(t.node.label).slice(0, 26) : short(t.node.address))} \u00b7 ${esc(fmtUsd(t.attributed))} of out</div>${rows}`;
 }
 export function mountTrail(root, trail, chain) {
     const host = document.createElement('section');
@@ -228,7 +229,7 @@ export function mountTrail(root, trail, chain) {
         host.innerHTML = `
         <div class="card-h"><h2>Where the money stops</h2><span class="sub">${terms.length} stopping point${terms.length === 1 ? '' : 's'} \u00b7 ${trail.hops} hop${trail.hops > 1 ? 's' : ''}</span></div>
         <div class="thead">
-            <div class="hero"><b>${esc(fmtUsd(trail.reached) || '\u2014')}</b><span>reached a stop in one hop</span></div>
+            <div class="hero"><b>${esc(fmtUsd(trail.reached) || '\u2014')}</b><span>reached a stop${trail.hops > 1 ? ` in ${trail.hops} hops` : ' in one hop'}</span></div>
             <div class="hsub">of ${esc(fmtUsd(trail.outTotal) || '\u2014')} out${trail.lost > 0 ? ` \u00b7 <b>${esc(fmtUsd(trail.lost))}</b> unaccounted (${Math.round((trail.lost / Math.max(1, trail.outTotal)) * 100)}%)` : ''}</div>
             <div class="chips"><span class="fchip">cut \u2265 ${esc(fmtUsd(trail.thresholdUsd))} \u00b7 max 6 hops \u00b7 9 wallets</span>${still ? `<span class="chip">${still} still holding</span>` : ''}${lostCount ? `<span class="chip cls-lost">${lostCount} trail${lostCount > 1 ? 's' : ''} lost</span>` : ''}</div>
         </div>

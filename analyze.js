@@ -98,6 +98,8 @@ export async function trace(addr, chain, progress) {
         return traceSolana(addr, progress);
     const flows = [];
     const warn = [];
+    let btcRate = 0;
+    let btcTxCount = 0;
     let selfObj = null;
     if (cfg.kind === 'mempool') {
         progress('Reading Bitcoin transfers');
@@ -111,6 +113,20 @@ export async function trace(addr, chain, progress) {
             last = batch[batch.length - 1].txid;
             if (batch.length < 25)
                 break;
+        }
+        // the address object carries the real transaction count, so a short read cannot claim full history
+        try {
+            const a = await j(`${cfg.api}/api/address/${addr}`);
+            btcTxCount = Number((a.chain_stats || a.chain || {}).tx_count || 0);
+        }
+        catch (e) { /* keep 0; the read then falls back to the 300-transfer rule */ }
+        // price the coin, or every BTC row reads as zero
+        try {
+            const r = await j(`https://coins.llama.fi/prices/current/${cfg.price}`);
+            btcRate = Number(r.coins?.[cfg.price]?.price) || 0;
+        }
+        catch (e) {
+            warn.push('prices unavailable; USD columns are blank');
         }
         for (const t of txs) {
             const ts = t.status?.block_time;
@@ -235,7 +251,10 @@ export async function trace(addr, chain, progress) {
         }
         return finish(addr, chain, flows.filter((f) => f.ts && f.cp && f.cp !== me && f.amount > 0), profile, counters, warn, selfObj);
     }
-    return finish(addr, chain, flows.filter((f) => f.ts && f.amount > 0), {}, {}, warn, null);
+    for (const f of flows)
+        if (btcRate)
+            f.usd = f.amount * btcRate;
+    return finish(addr, chain, flows.filter((f) => f.ts && f.amount > 0), {}, { transactions_count: btcTxCount }, warn, null);
 }
 function finish(addr, chain, flows, profile, counters, warn, selfObj) {
     flows.sort((a, b) => a.ts - b.ts);
@@ -243,7 +262,8 @@ function finish(addr, chain, flows, profile, counters, warn, selfObj) {
     const known = Number(counters?.transactions_count || 0) + Number(counters?.token_transfers_count || 0);
     const window = {
         from: flows[0]?.ts || 0, to: flows[flows.length - 1]?.ts || 0, transfers: flows.length,
-        known: known || null, complete: known > 0 ? flows.length >= 0.9 * known : flows.length < 300,
+        known: known || null, // no counter means no proof: never claim a full history from a partial read
+        complete: known > 0 ? flows.length >= 0.9 * known : false,
     };
     const tags = (selfObj?.metadata?.tags || profile?.metadata?.tags || []).map((t) => t.name).filter(Boolean);
     const isContract = !!(profile?.is_contract || selfObj?.is_contract);

@@ -1,6 +1,7 @@
 import { CHAINS, fmtAmt, fmtUsd, iso, short, trace } from './analyze.js';
 import { followTrail } from './trail.js';
 import { mountTrail } from './trail-ui.js';
+import { fetchHoldings } from './holdings.js';
 
 const IN = '#34D6A0', OUT = '#FF6B7A', INK = '#E7EBF1';
 const $ = (id) => document.getElementById(id);
@@ -68,6 +69,21 @@ function chart(res) {
       <span><i class="sh ring"></i> tagged / sanctioned</span></div>`;
 }
 
+function holdHtmlOf(hold) {
+  if (!hold) return '';
+  if (!hold.assets.length) return `<section class="trailcard"><div class="card-h"><h2>What this wallet holds now</h2></div><p class="r-lede">${esc(hold.note)}</p></section>`;
+  const rows = hold.assets.slice(0, 12).map((a) => {
+    const share = hold.totalUsd > 0 && a.usd ? (a.usd / hold.totalUsd) * 100 : 0;
+    return `<div class="hrow"><span class="hsym">${esc(a.symbol)}</span><span class="hamt">${esc(fmtAmt(a.amount, ''))}</span>
+      <span class="hbar"><i style="width:${Math.max(0, Math.min(100, share)).toFixed(0)}%"></i></span>
+      <span class="husd">${a.priced ? esc(fmtUsd(a.usd) || '—') : 'no price'}</span>
+      <span class="hshare">${a.priced ? Math.round(share) + '%' : ''}</span></div>`;
+  }).join('');
+  return `<section class="trailcard"><div class="card-h"><h2>What this wallet holds now</h2><span class="sub">${hold.totalUsd > 0 ? esc(fmtUsd(hold.totalUsd)) + ' priced' : 'no priced balance'}${hold.unpriced ? ' · ' + hold.unpriced + ' unpriced' : ''}</span></div>
+    <div class="hlist">${rows}</div>
+    <p class="trailfoot">${esc(hold.note)} Source: ${esc(hold.source)}. Tokens this page cannot price are listed with their amount and marked "no price"; no value is invented for them.</p></section>`;
+}
+
 function render(res) {
   const inUsd = Object.values(res.totals).reduce((s, t) => s + t.usdIn, 0);
   const outUsd = Object.values(res.totals).reduce((s, t) => s + t.usdOut, 0);
@@ -91,6 +107,7 @@ function render(res) {
       <div class="figure"><span>Counterparties</span><strong>${res.cps.length}</strong></div>
     </section>
     <p class="caption">${esc(res.addr)}${res.name ? ' · ' + esc(res.name) : ''} · ${esc(res.chain)} · read ${res.window.transfers} transfers from ${esc(iso(res.window.from).slice(0, 10))} to ${esc(iso(res.window.to).slice(0, 10))}${res.window.complete ? ' (full history)' : ' (older history not read)'}. ${esc(res.why)}.</p>
+    <div id="holdslot">${window.__holdHtml || ''}</div>
     <h2>Money flow</h2>${chart(res)}
     <h2>Findings</h2>${findings}
     <h2>Counterparties</h2><div class="tablewrap"><table><thead><tr><th>Address / label</th><th>Type</th><th>In</th><th>Out</th><th>Transfers</th></tr></thead><tbody>${rows}</tbody></table></div>
@@ -116,6 +133,8 @@ async function run(addr, chain) {
     const res = await trace(a, chain, (s) => { $('step').textContent = `${s}… a busy address takes 20–40 seconds.`; });
     render(res);
     history.replaceState(null, '', `?address=${a}&chain=${chain}`);
+    window.__holdHtml = '';
+    fetchHoldings(a, chain).then((h) => { window.__holdHtml = holdHtmlOf(h); const slot = $('holdslot'); if (slot) slot.innerHTML = window.__holdHtml; }).catch(() => {});
     $('step').hidden = false;
     try {
       const trail = await followTrail(a, chain, res, (s) => { $('step').textContent = `${s}…`; });

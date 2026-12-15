@@ -1,9 +1,13 @@
 // Browser port of zflow's reader + heuristics. No keys, public endpoints only.
 export const CHAINS = {
-    ethereum: { api: 'https://eth.blockscout.com', ui: 'https://eth.blockscout.com', native: 'ETH', kind: 'blockscout', price: 'coingecko:ethereum', txPath: '/tx/', addrPath: '/address/' },
-    optimism: { api: 'https://explorer.optimism.io', ui: 'https://explorer.optimism.io', native: 'ETH', kind: 'blockscout', price: 'coingecko:ethereum', txPath: '/tx/', addrPath: '/address/' },
-    bitcoin: { api: 'https://mempool.space', ui: 'https://mempool.space', native: 'BTC', kind: 'mempool', price: 'coingecko:bitcoin', txPath: '/tx/', addrPath: '/address/' },
-    solana: { api: 'https://solana-rpc.publicnode.com', ui: 'https://solscan.io', native: 'SOL', kind: 'solana', price: 'coingecko:solana', txPath: '/tx/', addrPath: '/account/' },
+    ethereum: { api: 'https://eth.blockscout.com', ui: 'https://eth.blockscout.com', native: 'ETH', kind: 'blockscout', price: 'coingecko:ethereum', llama: 'ethereum', txPath: '/tx/', addrPath: '/address/' },
+    base: { api: 'https://base.blockscout.com', ui: 'https://base.blockscout.com', native: 'ETH', kind: 'blockscout', price: 'coingecko:ethereum', llama: 'base', txPath: '/tx/', addrPath: '/address/' },
+    arbitrum: { api: 'https://arbitrum.blockscout.com', ui: 'https://arbitrum.blockscout.com', native: 'ETH', kind: 'blockscout', price: 'coingecko:ethereum', llama: 'arbitrum', txPath: '/tx/', addrPath: '/address/' },
+    optimism: { api: 'https://explorer.optimism.io', ui: 'https://explorer.optimism.io', native: 'ETH', kind: 'blockscout', price: 'coingecko:ethereum', llama: 'optimism', txPath: '/tx/', addrPath: '/address/' },
+    polygon: { api: 'https://polygon.blockscout.com', ui: 'https://polygon.blockscout.com', native: 'POL', kind: 'blockscout', price: 'coingecko:polygon-ecosystem-token', llama: 'polygon', txPath: '/tx/', addrPath: '/address/' },
+    celo: { api: 'https://celo.blockscout.com', ui: 'https://celo.blockscout.com', native: 'CELO', kind: 'blockscout', price: 'coingecko:celo', llama: 'celo', txPath: '/tx/', addrPath: '/address/' },
+    bitcoin: { api: 'https://mempool.space', ui: 'https://mempool.space', native: 'BTC', kind: 'mempool', price: 'coingecko:bitcoin', llama: 'bitcoin', txPath: '/tx/', addrPath: '/address/' },
+    solana: { api: 'https://solana-rpc.publicnode.com', ui: 'https://solscan.io', native: 'SOL', kind: 'solana', price: 'coingecko:solana', llama: 'solana', txPath: '/tx/', addrPath: '/account/' },
 };
 const SEED = {
     '0xd90e2f925da726b50c4ed8d0fb90ad053324f31b': ['Tornado Cash Router', 'mixer'],
@@ -25,7 +29,7 @@ const EXCHANGES = ['binance', 'coinbase', 'okx', 'bybit', 'kraken', 'kucoin', 'g
 const FLAG_WORDS = ['exploiter', 'exploit', 'hacker', 'phishing', 'scam', 'drainer', 'sanctioned', 'stolen', 'fraud', 'attacker', 'theft'];
 const BRIDGE_WORDS = ['bridge', 'gateway', 'portal', 'wormhole', 'layerzero', 'stargate', 'across', 'synapse', 'orbiter', 'debridge', 'cctp'];
 const DEX_WORDS = ['uniswap', '1inch', 'curve', 'sushi', 'pancakeswap', 'balancer', 'router', 'swap'];
-const STABLE = ['USDT', 'USDC', 'DAI', 'BUSD', 'TUSD', 'USDP', 'FDUSD', 'USDE', 'PYUSD', 'LUSD', 'GUSD'];
+export const STABLE = ['USDT', 'USDC', 'DAI', 'BUSD', 'TUSD', 'USDP', 'FDUSD', 'USDE', 'PYUSD', 'LUSD', 'GUSD'];
 export const fmtAmt = (x, a = '') => {
     if (x == null || isNaN(x))
         return '?';
@@ -62,7 +66,7 @@ const j = async (url, ms = 12000) => {
         clearTimeout(timer);
     }
 };
-function label(addr, obj) {
+export function label(addr, obj) {
     const seed = SEED[addr.toLowerCase()];
     const md = obj?.metadata || {};
     const tags = (md.tags || []).map((t) => t.name).filter(Boolean);

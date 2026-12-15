@@ -1,4 +1,6 @@
 import { CHAINS, fmtAmt, fmtUsd, iso, short, trace } from './analyze.js';
+import { followTrail } from './trail.js';
+import { mountTrail } from './trail-ui.js';
 
 const IN = '#0F766E', OUT = '#C2410C', INK = '#1A1A1A';
 const $ = (id) => document.getElementById(id);
@@ -94,6 +96,8 @@ function render(res) {
     <h2>Counterparties</h2><div class="tablewrap"><table><thead><tr><th>Address / label</th><th>Type</th><th>In</th><th>Out</th><th>Transfers</th></tr></thead><tbody>${rows}</tbody></table></div>
     <section class="limits"><h2>What this cannot tell you</h2><ul>
       <li>One chain per run. A bridge hop is recorded, not followed.</li>
+      <li>Multi-hop follows value forward until it stops; it does not look backward from the stops.</li>
+      <li>Chains read here: Ethereum, Base, Arbitrum, Optimism, Polygon, Celo, Bitcoin and Solana, each from its own public explorer. Gnosis, Linea, Scroll, Blast, Avalanche and BSC are not offered because they block scripted browser requests or need a key.</li>
       <li>Exchange names come only from the explorer's public tags, so an unlabelled deposit address looks like an ordinary wallet.</li>
       <li>No attribution. This page never names a person.</li>
       <li>Patterns are leads, not proof. Every finding prints the transfers behind it.</li></ul>
@@ -112,6 +116,16 @@ async function run(addr, chain) {
     const res = await trace(a, chain, (s) => { $('step').textContent = `${s}… a busy address takes 20–40 seconds.`; });
     render(res);
     history.replaceState(null, '', `?address=${a}&chain=${chain}`);
+    $('step').hidden = false;
+    try {
+      const trail = await followTrail(a, chain, res, (s) => { $('step').textContent = `${s}…`; });
+      mountTrail($('out'), trail, chain);
+    } catch (e) {
+      const note = document.createElement('p');
+      note.className = 'step';
+      note.textContent = `Following the money stopped early: ${e?.message || e}. The single-wallet read above is unaffected.`;
+      $('out').appendChild(note);
+    }
   } catch (e) {
     $('err').textContent = `Could not read that address: ${e?.message || e}. Public endpoints rate-limit sometimes; wait a moment and try again.`;
     $('err').hidden = false;

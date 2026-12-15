@@ -24,6 +24,10 @@ The page talks to these public endpoints, straight from the browser:
 | Endpoint | Used for | Key | Limits |
 |---|---|---|---|
 | `https://eth.blockscout.com` | Ethereum transfers, labels, tags | none | ~10 req/s; be polite |
+| `https://base.blockscout.com` | Base | none | same |
+| `https://arbitrum.blockscout.com` | Arbitrum | none | same |
+| `https://polygon.blockscout.com` | Polygon | none | same |
+| `https://celo.blockscout.com` | Celo | none | same |
 | `https://explorer.optimism.io` | Optimism transfers | none | same |
 | `https://mempool.space` | Bitcoin transfers | none | ~1 req/s suggested |
 | `https://coins.llama.fi` | USD prices at run time | none | generous |
@@ -136,7 +140,26 @@ HTTPS is worth doing: the page calls `https://` endpoints, and a plain-HTTP page
 
 ---
 
-## 6. Solana: which RPC, and why it is the weak chain in the browser
+## 6. Chain coverage: what is read, and what is refused
+
+| Chain | Source | Status |
+|---|---|---|
+| Ethereum | `eth.blockscout.com` | full: transfers, tokens, internals, labels |
+| Base | `base.blockscout.com` | full: transfers, tokens, internals, labels |
+| Arbitrum | `arbitrum.blockscout.com` | full: transfers, tokens, internals, labels |
+| Optimism | `explorer.optimism.io` | full: transfers, tokens, internals, labels |
+| Polygon | `polygon.blockscout.com` | full: transfers, tokens, internals, labels |
+| Celo | `celo.blockscout.com` | full: transfers, tokens, internals, labels |
+| Bitcoin | `mempool.space` | transfers only; no address labels, so no exchange naming |
+| Solana | `solana-rpc.publicnode.com` | partial: incomplete signature index, no labels |
+| Gnosis, Linea, Scroll, Blast, Avalanche | - | refused: their explorers block scripted browser requests or need a key |
+| BSC | - | refused: BscScan only, needs a key |
+
+"Refused" is deliberate: those chains are not in the picker at all. A chain that cannot be read is not shown as an empty result, because an empty result reads as "this wallet did nothing".
+
+A note on Base, Arbitrum and Polygon: from a script (curl, a server) their Blockscout instances answer **403** behind Cloudflare. From a real browser they answer **200** with CORS. That is why the page reads them and the Python CLI does not.
+
+## 7. Solana: which RPC, and why it is the weak chain in the browser
 
 Solana needs a JSON-RPC endpoint, and the choice matters more than on EVM.
 
@@ -160,18 +183,18 @@ Other Solana limits worth knowing before you promise anything:
 - No free address-label source, so exchange, mixer and bridge detection return "none found" on Solana. The tool will not guess.
 - Public RPCs rate-limit: a run can come back partial. The page and the CLI both say "the window is partial" when a batch fails, and they refuse to claim a wallet's first funding from a partial window.
 
-## 7. What it cannot do (also stated on the page)
+## 8. What it cannot do (also stated on the page)
 
 - One chain per run. A bridge hop is recorded, not followed to the far side.
 - Exchange names come from the explorer's public tags only. An unlabelled deposit address looks like an ordinary wallet, and that is the biggest blind spot.
 - No attribution. The tool never names a person; that needs offchain evidence and usually a legal process.
 - Heuristics find patterns, not proof. Every finding prints the transfers behind it so it can be argued with.
 - Bitcoin has no free label source here, so BTC exchange deposits are not named.
-- Base, Arbitrum, Polygon and BSC are not wired up: their public explorers block scripted browser requests or require a key. Solana is wired up, with the RPC caveats in section 6.
+- Solana is wired up with the RPC caveats in section 7. BSC, Gnosis, Linea, Scroll, Blast and Avalanche are not offered at all.
 
 ---
 
-## 8. Troubleshooting
+## 9. Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
@@ -183,7 +206,7 @@ Other Solana limits worth knowing before you promise anything:
 
 ---
 
-## 9. Files
+## 10. Files
 
     index.html        markup and the form
     app.js            rendering, the flow chart, wiring
@@ -193,3 +216,15 @@ Other Solana limits worth knowing before you promise anything:
     README-DEPLOY.md  this file
 
 Nothing is minified and nothing is bundled, so the site stays readable and editable with a text editor.
+
+## 8. Multi-hop: following value to where it stops
+
+After the single-wallet read the page follows value forward until a path genuinely ends:
+
+- **Stops:** an exchange-labelled address, a mixer, a bridge (drawn as a terminal, with an amber lane naming the other chain where the bridge is known), an address the explorer already tags as exploit/phishing/sanctioned, dormancy (the wallet received and has not moved it), or the value dissolving below the cut.
+- **Caps, printed on the card:** a per-wallet cut of 0.5% of outflow with a $10k floor, a hard cap of 6 hops, and at most 9 wallets opened. Depth is not the stop condition; it is the backstop when value keeps moving past the cap.
+- **No silent cuts:** every path that ends early says why on its row: below the cut, hop cap reached while still moving, or the read failure with its status. A partial window blocks any "final destination" wording; the page says where the trail ends *in what was read*.
+- **Arithmetic is on the card:** value that reached a stop, plus value that did not (below the cut, past the cap, or in a read that came back short), stated as unaccounted rather than hidden.
+- **Solana is single-hop only:** the browser-safe RPC keeps an incomplete signature index, so a hop read would look emptier than it is. The page says so instead of drawing a fake trail.
+
+Files: `trail.js` (the tracer) and `trail-ui.js` (the layered map, ranked rail and phone path). Both are plain ES modules loaded from `app.js`, so no build step is needed to deploy.

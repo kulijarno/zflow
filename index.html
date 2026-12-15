@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Follow the money — onchain fund tracer</title>
+<meta name="description" content="Paste a wallet. Reads public ledgers and shows where value came from, where it went, and which hops look like laundering.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="wrap">
+  <header class="hero">
+    <p class="kicker">Onchain fund tracer</p>
+    <h1>Follow the money</h1>
+    <p class="lede">Paste a wallet. It reads the public ledger and shows where value came from, where it went, and which hops look like laundering.</p>
+  </header>
+
+  <section class="search">
+    <div class="form">
+      <input id="addr" class="input" placeholder="0x… address" aria-label="Address" autocomplete="off">
+      <select id="chain" class="select" aria-label="Chain">
+        <option value="ethereum">Ethereum</option>
+        <option value="optimism">Optimism</option>
+        <option value="bitcoin">Bitcoin</option>
+        <option value="solana">Solana</option>
+      </select>
+      <button id="go" class="button" type="button">Trace</button>
+    </div>
+    <p class="examples">Try <button class="link" data-addr="0x47666Fab8bd0Ac7003bce3f5C3585383F09486E2" data-chain="ethereum" type="button">Bybit exploiter</button>, <button class="link" data-addr="0x098B716B8Aaf21512996dC57EB0615e2383E2f96" data-chain="ethereum" type="button">Ronin exploiter</button> or <button class="link" data-addr="4QsqugQcrCuSVzU9WjeLDoR6HaaSZtMEZr5JCyxwHgCV" data-chain="solana" type="button">Loopscale exploiter (Solana)</button></p>
+    <p id="step" class="step" hidden></p>
+    <p id="err" class="error" hidden></p>
+  </section>
+
+  <div id="out"></div>
+
+  <footer class="foot">Reads Blockscout, mempool.space and DefiLlama directly from your browser. Nothing is stored or sent anywhere else.</footer>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

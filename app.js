@@ -2,13 +2,13 @@ import { CHAINS, fmtAmt, fmtUsd, iso, short, trace } from './analyze.js';
 import { followTrail } from './trail.js';
 import { mountTrail } from './trail-ui.js';
 
-const IN = '#0F766E', OUT = '#C2410C', INK = '#1A1A1A';
+const IN = '#34D6A0', OUT = '#FF6B7A', INK = '#E7EBF1';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 function shape(cat, x, y, r, dir) {
   const stroke = dir === 'in' ? IN : OUT;
-  const fill = cat === 'mixer' ? '#F3E8FF' : cat === 'exchange' ? '#E8F1FB' : cat === 'bridge' ? '#FDF3E0' : cat === 'flagged' ? '#FDECEC' : '#FFFFFF';
+  const fill = cat === 'mixer' ? 'rgba(155,120,255,.2)' : cat === 'exchange' ? 'rgba(255,107,122,.2)' : cat === 'bridge' ? 'rgba(52,214,160,.16)' : cat === 'flagged' ? 'rgba(229,72,77,.2)' : 'transparent';
   const a = `fill="${fill}" stroke="${stroke}"`;
   if (cat === 'mixer') {
     const pts = Array.from({ length: 6 }, (_, i) => { const ang = (Math.PI / 3) * i - Math.PI / 6; return `${(x + r * Math.cos(ang)).toFixed(1)},${(y + r * Math.sin(ang)).toFixed(1)}`; }).join(' ');

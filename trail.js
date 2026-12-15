@@ -249,7 +249,9 @@ export async function followTrail(root, chain, res, progress) {
     const STOP_CLASSES = ['exchange', 'mixer', 'bridge', 'sanctioned', 'dormant'];
     const REACHED_CLASSES = ['exchange', 'mixer', 'bridge', 'sanctioned', 'dormant'];
     const terminalNodes = Object.values(nodes).filter((n) => STOP_CLASSES.includes(n.cls) || n.cls === 'lost');
-    const reached = terminalNodes.filter((n) => REACHED_CLASSES.includes(n.cls)).reduce((s, n) => s + n.valueIn, 0);
+    // Count each unit of value once: only stops reached directly from the subject set the
+    // headline, because a deeper stop's money is already inside its parent's amount.
+    const reached = Math.min(outTotal, terminalNodes.filter((n) => REACHED_CLASSES.includes(n.cls) && n.depth === 1).reduce((s, n) => s + n.valueIn, 0));
     const pathOf = (n) => {
         const path = [];
         const values = [];
@@ -279,7 +281,7 @@ export async function followTrail(root, chain, res, progress) {
         .sort((a, b) => b.valueIn - a.valueIn)
         .map((n, i) => {
         const p = pathOf(n);
-        return { id: n.id, rank: i + 1, node: n, path: p.path, values: p.values, timestamps: p.times, share: reached > 0 ? n.valueIn / reached : 0, reason: reasonFor(n) };
+        return { id: n.id, rank: i + 1, node: n, path: p.path, values: p.values, timestamps: p.times, share: outTotal > 0 ? n.valueIn / outTotal : 0, reason: reasonFor(n) };
     });
     const lanes = terminals.filter((t) => t.node.cls === 'bridge').slice(0, 3).map((t) => {
         const dest = BRIDGE_DEST[t.node.address] || null;

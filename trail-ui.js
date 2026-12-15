@@ -7,7 +7,7 @@ const CLS_WORD = {
 };
 const isStop = (cls) => ['exchange', 'bridge', 'mixer', 'sanctioned', 'dormant'].includes(cls);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const COL = { src: '#0F766E', out: '#C2410C', stop: '#B91C1C', mix: '#7C3AED', bridge: '#B45309', lost: '#B45309', ink: '#1A1A1A', mute: '#6B7280', panel: '#FFFFFF' };
+const COL = { src: '#34D6A0', out: '#FF6B7A', stop: '#E5484D', mix: '#9B78FF', bridge: '#34D6A0', lost: '#F5B544', ink: '#E7EBF1', mute: '#98A2B2', panel: 'transparent' };
 function strokeFor(cls) {
     if (cls === 'source')
         return COL.src;
@@ -23,15 +23,15 @@ function strokeFor(cls) {
 }
 function fillFor(cls) {
     if (cls === 'mixer')
-        return '#F3E8FF';
+        return 'rgba(155,120,255,.20)';
     if (cls === 'exchange')
-        return '#FEE9E3';
+        return 'rgba(255,107,122,.22)';
     if (cls === 'bridge')
-        return '#FDF3E0';
+        return 'rgba(52,214,160,.16)';
     if (cls === 'sanctioned')
-        return '#FDECEC';
+        return 'rgba(229,72,77,.22)';
     if (cls === 'dormant')
-        return '#F1F5F9';
+        return 'rgba(255,107,122,.12)';
     return COL.panel;
 }
 function diamond(cx, cy, r) {
@@ -197,7 +197,7 @@ function railHtml(trail, selectedId) {
                 <span class="t-why">${esc(t.reason)}</span>
                 <span class="t-path">${esc(path)}</span>
             </span>
-            <span class="t-amt"><b>${esc(fmtUsd(n.valueIn) || '\u2014')}</b><span>${n.cls === 'lost' ? 'ended early' : `${Math.round(t.share * 100)}% of stops`}</span></span>
+            <span class="t-amt"><b>${esc(fmtUsd(n.valueIn) || '\u2014')}</b><span>${n.cls === 'lost' ? 'ended early' : `${Math.round(t.share * 100)}% of out`}</span></span>
         </button>`;
     }).join('');
     const lede = still > 0 ? `<div class="r-lede">Ranked by what arrived. <b>${still}</b> are still holding, so this money can still move.</div>` : '';
@@ -228,7 +228,7 @@ export function mountTrail(root, trail, chain) {
         host.innerHTML = `
         <div class="card-h"><h2>Where the money stops</h2><span class="sub">${terms.length} stopping point${terms.length === 1 ? '' : 's'} \u00b7 ${trail.hops} hop${trail.hops > 1 ? 's' : ''}</span></div>
         <div class="thead">
-            <div class="hero"><b>${esc(fmtUsd(trail.reached) || '\u2014')}</b><span>reached a stop</span></div>
+            <div class="hero"><b>${esc(fmtUsd(trail.reached) || '\u2014')}</b><span>reached a stop in one hop</span></div>
             <div class="hsub">of ${esc(fmtUsd(trail.outTotal) || '\u2014')} out${trail.lost > 0 ? ` \u00b7 <b>${esc(fmtUsd(trail.lost))}</b> unaccounted (${Math.round((trail.lost / Math.max(1, trail.outTotal)) * 100)}%)` : ''}</div>
             <div class="chips"><span class="fchip">cut \u2265 ${esc(fmtUsd(trail.thresholdUsd))} \u00b7 max 6 hops \u00b7 9 wallets</span>${still ? `<span class="chip">${still} still holding</span>` : ''}${lostCount ? `<span class="chip cls-lost">${lostCount} trail${lostCount > 1 ? 's' : ''} lost</span>` : ''}</div>
         </div>

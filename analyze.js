@@ -30,6 +30,14 @@ const FLAG_WORDS = ['exploiter', 'exploit', 'hacker', 'phishing', 'scam', 'drain
 const BRIDGE_WORDS = ['bridge', 'gateway', 'portal', 'wormhole', 'layerzero', 'stargate', 'across', 'synapse', 'orbiter', 'debridge', 'cctp'];
 const DEX_WORDS = ['uniswap', '1inch', 'curve', 'sushi', 'pancakeswap', 'balancer', 'router', 'swap'];
 export const STABLE = ['USDT', 'USDC', 'DAI', 'BUSD', 'TUSD', 'USDP', 'FDUSD', 'USDE', 'PYUSD', 'LUSD', 'GUSD'];
+// A spam token arrives with an invented supply and sometimes an invented rate: one Base
+// wallet once read as $45.9 billion in. No single transfer or holding worth more than a
+// billion dollars is printed as a value; it is left unpriced and counted instead.
+export const IMPLAUSIBLE_USD = 1e9;
+export const plausibleUsd = (amount, rate) => {
+    const usd = Number(amount) * Number(rate);
+    return Number.isFinite(usd) && usd > 0 && usd <= IMPLAUSIBLE_USD ? usd : null;
+};
 export const fmtAmt = (x, a = '') => {
     if (x == null || isNaN(x))
         return '?';
@@ -180,8 +188,9 @@ export async function trace(addr, chain, progress) {
             let out = [];
             let next = null;
             let pages = 0;
-            const deadline = Date.now() + 25000;
-            while (out.length < max && pages < 8 && Date.now() < deadline) {
+            // count pages, not seconds: a wall clock made the read itself differ between a
+            // fast run and a slow one
+            while (out.length < max && pages < 6) {
                 const q = { ...(params || {}) };
                 if (next)
                     Object.assign(q, next);
@@ -259,11 +268,22 @@ export async function trace(addr, chain, progress) {
         try {
             const rates = await j(`https://coins.llama.fi/prices/current/${[cfg.price, 'coingecko:ethereum'].join(',')}`);
             const nativeRate = rates.coins?.[cfg.price]?.price;
+            let rejected = 0;
             for (const f of flows) {
                 const r = f.asset === cfg.native ? nativeRate : (STABLE.includes(f.asset) ? 1 : f.rate);
-                if (r)
-                    f.usd = f.amount * r;
+                if (!r)
+                    continue;
+                // Spam tokens carry invented exchange rates; a single transfer worth more than
+                // a billion dollars is a fake price, not a finding. Leave it unpriced.
+                const usd = plausibleUsd(f.amount, r);
+                if (usd == null) {
+                    rejected++;
+                    continue;
+                }
+                f.usd = usd;
             }
+            if (rejected)
+                warn.push(`${rejected} transfer(s) left unpriced: the token price implied an implausible value (spam token)`);
         }
         catch (e) {
             warn.push('prices unavailable; USD columns are blank');

@@ -147,9 +147,12 @@ export async function fetchHoldings(addr, chain) {
                 continue;
             const a = t.token?.address_hash || t.token?.address;
             const rate = (a && p[`ethereum:${a}`]) || Number(t.token?.exchange_rate || 0);
+            const rawUsd = rate ? amount * rate : 0;
+            // a spam token's invented rate must not become a headline balance
+            const usd = rawUsd > 1e9 || !isFinite(rawUsd) ? undefined : (rawUsd || undefined);
             assets.push({
                 symbol: t.token?.symbol || '?', name: t.token?.name, amount,
-                usd: rate ? amount * rate : undefined, addr: a, priced: !!rate,
+                usd, addr: a, priced: !!usd,
             });
         }
         assets.sort((x, y) => (y.usd || 0) - (x.usd || 0));

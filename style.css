@@ -146,3 +146,12 @@ table a{color:var(--text);text-decoration:none}table a:hover{text-decoration:und
 .trailcard .hbar i{display:block;height:100%;background:var(--in)}
 .trailcard .husd{width:96px;text-align:right;font-size:11.5px;font-weight:600}
 .trailcard .hshare{width:42px;text-align:right;font-size:10.5px;color:var(--text-3)}
+
+/* what each wallet read returned, and the run fingerprint */
+.trailcard .reads{padding:11px 14px;border-top:1px solid var(--line)}
+.trailcard .reads h3{margin:0 0 7px;font-size:11.5px;font-weight:600;color:var(--text-2)}
+.trailcard .reads ul{margin:0;padding:0;list-style:none}
+.trailcard .reads li{font-size:11px;color:var(--text-3);line-height:1.7}
+.trailcard .reads .mono{color:var(--text-2)}
+.trailcard .trailfoot .fp{color:var(--text-3)}
+.trailcard .trailfoot .fp b{color:var(--text-2);letter-spacing:.04em}

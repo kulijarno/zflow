@@ -205,6 +205,17 @@ function railHtml(trail, selectedId) {
     const empty = terms.length ? '' : `<div class="r-lede">${trail.outTotal === 0 ? 'No outbound transfers in the window read, so there is no path to follow yet. That is the read, not the wallet: on Bitcoin only the newest 250 transfers are read, and an address whose recent history is all inbound will look like this.' : 'Nothing reached a stopping point inside the limits on this card.'}</div>`;
     return `<div class="r-head"><h2>Ranked by what arrived</h2><span class="n">${terms.length} stops</span></div>${lede}${rows}${empty}`;
 }
+function readsHtml(trail) {
+    const reads = trail.reads || [];
+    if (!reads.length)
+        return '';
+    const rows = reads.map((r) => {
+        const stamp = r.newest ? new Date(r.newest * 1000).toISOString().slice(0, 10) : '?';
+        const cut = r.truncated ? ` \u00b7 still had more, so this row is a snapshot` : ' \u00b7 the whole recent history';
+        return `<li><span class="mono">${esc(short(r.addr))}</span> \u00b7 hop ${r.depth} \u00b7 <b>${r.items}</b> transfer${r.items === 1 ? '' : 's'} in ${r.pages} page${r.pages === 1 ? '' : 's'} \u00b7 newest ${esc(stamp)}${esc(cut)}</li>`;
+    }).join('');
+    return `<div class="reads"><h3>What each wallet's read returned</h3><ul>${rows}</ul></div>`;
+}
 function phonePathHtml(trail, selectedId) {
     const t = (trail.terminals || []).find((x) => x.id === selectedId) || (trail.terminals || [])[0];
     if (!t)
@@ -243,10 +254,13 @@ export function mountTrail(root, trail, chain) {
         </div>
         <div class="phonePath">${phonePathHtml(trail, selected)}</div>
         <div class="rail">${railHtml(trail, selected)}</div>
+        ${readsHtml(trail)}
         <div class="trailfoot"><p>${esc(trail.note)}</p>
             <p>Reads ${esc(CHAINS[chain]?.ui ? new URL(CHAINS[chain].ui).host : chain)} directly from your browser. Follows value forward only; it never merges chains into one total.</p>
             ${(trail.warns || []).length ? `<p class="warnp">Short reads: ${esc(trail.warns.slice(0, 4).join('; '))}</p>` : ''}
             ${trail.partial ? '<p class="warnp">The subject window is partial, so a stop here is where the trail ends in what was read, not a proven final destination.</p>' : ''}
+            ${trail.snapshot ? '<p class="warnp">Where a wallet read came back truncated (listed above), that row is a snapshot of what the read returned. A wallet still moving money can change between two runs; the fingerprint below is how you tell.</p>' : ''}
+            <p class="fp">Run fingerprint <b class="mono">${esc(trail.fingerprint || '')}</b> \u00b7 ${trail.requests || 0} reads \u00b7 ${trail.snapshot ? 'this run is a snapshot' : 'two runs that read the same data print the same fingerprint'}</p>
         </div>`;
         host.querySelectorAll('[data-term]').forEach((el) => el.addEventListener('click', () => {
             selected = el.dataset.term || null;

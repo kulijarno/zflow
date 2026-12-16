@@ -5,12 +5,18 @@
 //
 // Emits a graph (nodes + aggregated edges) plus a ranked terminal list, so the map and
 // the rail are both derived from the same data.
-import { CHAINS, fmtUsd, short, label, STABLE } from './analyze.js';
+import { CHAINS, fmtUsd, short, label, STABLE, plausibleUsd } from './analyze.js';
 export const MAX_DEPTH = 6; // adaptive: a path keeps following while value keeps moving; 6 is the hard cap
 export const WALLET_CAP = 9;
 const MAX_EXPAND = WALLET_CAP;
-const BUDGET_MS = 50000;
 const PER_COLUMN = 7;
+// Deterministic limits. The trail used to stop on a wall clock, so a slow run opened
+// fewer wallets than a fast one and the shape moved between two identical runs.
+// Everything below counts something (pages, items, requests, wallets) instead.
+const MAX_PAGES = 3; // per endpoint per wallet
+const MAX_ITEMS = 150; // per endpoint per wallet
+const MAX_REQUESTS = 110; // whole run, all wallets
+const HARD_STOP_MS = 240000; // only a stuck network reaches this, and it is reported, never silent
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // One request, with a short backoff on a 5xx or a dropped connection.
 // Reads are serialised by the caller: firing all three endpoints at once is what
@@ -56,7 +62,8 @@ function aggregate(flows) {
         if (!e.label?.label && f.cpLabel?.label)
             e.label = f.cpLabel;
     }
-    return Object.values(by).sort((a, b) => b.usd - a.usd);
+    // value first, then address, so two flows of equal value never swap places
+    return Object.values(by).sort((a, b) => (b.usd - a.usd) || (a.addr < b.addr ? -1 : a.addr > b.addr ? 1 : 0));
 }
 async function nativePrice(chain) {
     try {
@@ -69,11 +76,14 @@ async function nativePrice(chain) {
     }
 }
 // One shallow page of outbound transfers for one address. Runs per hop.
-async function outflowsOf(addr, chain, native) {
+async function outflowsOf(addr, chain, native, budget) {
     const cfg = CHAINS[chain];
     const me = addr.toLowerCase();
     const flows = [];
     let warn = null;
+    let pagesRead = 0;
+    let itemsRead = 0;
+    let truncated = false;
     if (cfg.kind === 'mempool') {
         let txs = [];
         try {
@@ -90,26 +100,54 @@ async function outflowsOf(addr, chain, native) {
                 flows.push({ cp: v.scriptpubkey_address, cpLabel: {}, asset: 'BTC', amount: v.value / 1e8, usd: (v.value / 1e8) * native, ts: t.status?.block_time || 0, tx: t.txid });
             }
         }
-        return { flows, warn };
+        const stamps0 = txs.map((t) => t.status?.block_time || 0).filter(Boolean);
+        return { flows, warn, read: { pages: 1, items: txs.length, truncated: txs.length >= 50, newest: stamps0.length ? Math.max(...stamps0) : 0, oldest: stamps0.length ? Math.min(...stamps0) : 0 } };
     }
     if (cfg.kind === 'solana')
-        return { flows, warn: 'multi-hop is not attempted on Solana: the browser-safe RPC keeps an incomplete index, so a hop read would look emptier than it is' };
+        return { flows, warn: 'multi-hop is not attempted on Solana: the browser-safe RPC keeps an incomplete index, so a hop read would look emptier than it is', read: { pages: 0, items: 0, truncated: false, newest: 0, oldest: 0 } };
     const keepNative = (t) => Number(t.value || 0) > 0;
     const keepToken = (t) => { const v = Number(t.total?.value || 0) / 10 ** Number(t.total?.decimals || 18); return v > 0 && v <= 1e15; };
+    // One endpoint, read page by page until it runs out or the caps are hit. A single
+    // page of a busy wallet is only its newest 50 transfers, which is why two runs a
+    // minute apart used to see different outflows from the same wallet.
     const one = async (path, params, keep) => {
-        const qs = Object.keys(params || {}).length ? `?${new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]))}` : '';
-        try {
-            const d = await j(`${cfg.api}${path}${qs}`);
-            return (d.items || []).filter(keep);
+        const out = [];
+        let next = null;
+        let pages = 0;
+        while (pages < MAX_PAGES && out.length < MAX_ITEMS) {
+            if (budget.left() <= 0)
+                return { items: out, pages, truncated: true };
+            const q = { ...(params || {}) };
+            if (next)
+                Object.assign(q, next);
+            const qs = Object.keys(q).length ? `?${new URLSearchParams(Object.entries(q).map(([k, v]) => [k, String(v)]))}` : '';
+            budget.use();
+            let d;
+            try {
+                d = await j(`${cfg.api}${path}${qs}`);
+            }
+            catch (e) {
+                warn = `${path.split('/').pop()} answered ${String(e?.message || e).slice(0, 24)}`;
+                return { items: out, pages, truncated: true };
+            }
+            for (const it of (d.items || []).filter(keep))
+                out.push(it);
+            next = d.next_page_params;
+            pages++;
+            if (!next)
+                break;
         }
-        catch (e) {
-            warn = `${path.split('/').pop()} answered ${String(e?.message || e).slice(0, 24)}`;
-            return [];
-        }
+        return { items: out.slice(0, MAX_ITEMS), pages, truncated: !!next };
     };
-    const nativeTx = await one(`/api/v2/addresses/${addr}/transactions`, {}, keepNative);
-    const tokenTx = await one(`/api/v2/addresses/${addr}/token-transfers`, { type: 'ERC-20' }, keepToken);
-    const internalTx = await one(`/api/v2/addresses/${addr}/internal-transactions`, {}, keepNative);
+    const nativeRead = await one(`/api/v2/addresses/${addr}/transactions`, {}, keepNative);
+    const tokenRead = await one(`/api/v2/addresses/${addr}/token-transfers`, { type: 'ERC-20' }, keepToken);
+    const internalRead = await one(`/api/v2/addresses/${addr}/internal-transactions`, {}, keepNative);
+    const nativeTx = nativeRead.items;
+    const tokenTx = tokenRead.items;
+    const internalTx = internalRead.items;
+    pagesRead = nativeRead.pages + tokenRead.pages + internalRead.pages;
+    itemsRead = nativeTx.length + tokenTx.length + internalTx.length;
+    truncated = nativeRead.truncated || tokenRead.truncated || internalRead.truncated;
     for (const t of nativeTx) {
         if ((t.from?.hash || '').toLowerCase() !== me)
             continue;
@@ -124,7 +162,7 @@ async function outflowsOf(addr, chain, native) {
         const amt = Number(t.total?.value || 0) / 10 ** Number(t.total?.decimals || 18);
         const sym = t.token?.symbol || '?';
         const rate = STABLE.includes(sym) ? 1 : Number(t.token?.exchange_rate || 0);
-        flows.push({ cp: (to.hash || '').toLowerCase(), cpLabel: label((to.hash || '').toLowerCase(), to), asset: sym, amount: amt, usd: rate ? amt * rate : 0, ts: Date.parse(t.timestamp) / 1000, tx: t.transaction_hash });
+        flows.push({ cp: (to.hash || '').toLowerCase(), cpLabel: label((to.hash || '').toLowerCase(), to), asset: sym, amount: amt, usd: rate ? (plausibleUsd(amt, rate) ?? 0) : 0, ts: Date.parse(t.timestamp) / 1000, tx: t.transaction_hash });
     }
     for (const t of internalTx) {
         if ((t.from?.hash || '').toLowerCase() !== me)
@@ -133,7 +171,12 @@ async function outflowsOf(addr, chain, native) {
         const amt = Number(t.value || 0) / 1e18;
         flows.push({ cp: (to.hash || '').toLowerCase(), cpLabel: label((to.hash || '').toLowerCase(), to), asset: cfg.native, amount: amt, usd: amt * native, ts: Date.parse(t.timestamp) / 1000, tx: t.transaction_hash });
     }
-    return { flows: flows.filter((f) => f.cp && f.cp !== me && f.amount > 0), warn };
+    const keptFlows = flows.filter((f) => f.cp && f.cp !== me && f.amount > 0);
+    const stamps = keptFlows.map((f) => f.ts).filter(Boolean);
+    return {
+        flows: keptFlows, warn,
+        read: { pages: pagesRead, items: itemsRead, truncated, newest: stamps.length ? Math.max(...stamps) : 0, oldest: stamps.length ? Math.min(...stamps) : 0 },
+    };
 }
 // Known canonical bridges, so a cross-chain lane can name the other chain instead of shrugging.
 const BRIDGE_DEST = {
@@ -145,6 +188,21 @@ const BRIDGE_DEST = {
     '0x8731d54e9d02c286767d56ac03e8037c07e01e98': 'multi',
     '0xb8901acb165ed027e32754e0ffe830802919727f': 'multi',
 };
+// A short hash of the shape: every node and every edge, values rounded to the dollar.
+// Two runs that read the same data produce the same fingerprint; the page prints it so
+// a reader can check reproducibility instead of trusting a claim about it.
+function shapeFingerprint(nodes, edges) {
+    const parts = nodes.map((n) => `${n.id}|${n.cls}`).sort();
+    const es = edges.map((e) => `${e.from}>${e.to}@${Math.round(e.value || 0)}`).sort();
+    let h = 2166136261;
+    for (const s of parts.concat(es)) {
+        for (let i = 0; i < s.length; i++) {
+            h ^= s.charCodeAt(i);
+            h = Math.imul(h, 16777619);
+        }
+    }
+    return (h >>> 0).toString(16).padStart(8, '0');
+}
 function classOf(cat) {
     if (cat === 'exchange')
         return 'exchange';
@@ -159,6 +217,10 @@ function classOf(cat) {
 export async function followTrail(root, chain, res, progress) {
     const started = Date.now();
     const warns = [];
+    const reads = [];
+    const readIds = [];
+    let timedOut = false;
+    const budget = { used: 0, left() { return MAX_REQUESTS - this.used; }, use() { this.used++; } };
     const partial = !res?.window?.complete;
     const native = await nativePrice(chain);
     const outFlows = (res.flows || []).filter((f) => f.dir === 'out');
@@ -182,8 +244,13 @@ export async function followTrail(root, chain, res, progress) {
         const cur = queue.shift();
         if (cur.depth >= MAX_DEPTH)
             continue;
-        if (Date.now() - started > BUDGET_MS) {
-            warns.push('time budget reached: some wallets were not opened');
+        if (budget.left() <= 0) {
+            warns.push(`request budget reached (${MAX_REQUESTS} reads): the rest of the queue was not opened`);
+            break;
+        }
+        if (Date.now() - started > HARD_STOP_MS) {
+            timedOut = true;
+            warns.push('stopped after 4 minutes because the network was slow: some wallets were not opened');
             break;
         }
         if (expandedCount >= MAX_EXPAND && cur.id !== rootId) {
@@ -197,16 +264,25 @@ export async function followTrail(root, chain, res, progress) {
         }
         else {
             progress(`Following hop ${cur.depth + 1}: ${short(cur.addr)}`);
-            const got = await outflowsOf(cur.addr, chain, native);
+            const got = await outflowsOf(cur.addr, chain, native, budget);
             readWarn = got.warn;
             if (readWarn)
                 warns.push(`${short(cur.addr)}: ${readWarn}`);
+            if (got.read) {
+                reads.push({ ...got.read, addr: cur.addr, depth: cur.depth + 1 });
+                readIds.push(cur.id);
+            }
             kids = aggregate(got.flows);
             expandedCount++;
             hops = Math.max(hops, cur.depth + 1);
         }
         if (cur.id !== rootId) {
             const n = nodes[cur.id];
+            const r = reads[readIds.indexOf(cur.id)];
+            if (r) {
+                n.read = r;
+                n.truncated = !!r.truncated;
+            }
             n.valueOut = kids.reduce((s, k) => s + k.usd, 0);
             if (!kids.length) {
                 n.cls = 'dormant';
@@ -323,11 +399,18 @@ export async function followTrail(root, chain, res, progress) {
         };
     });
     const lost = Math.max(0, outTotal - reached);
+    const truncatedReads = reads.filter((r) => r.truncated);
+    const snapshot = truncatedReads.length > 0;
+    const fingerprint = shapeFingerprint(Object.values(nodes), edges);
     const note = terminals.length
         ? `Followed value ${hops} hop${hops > 1 ? 's' : ''} out of the subject wallet, stopping only where a path ended. ${fmtUsd(reached) || 'Some value'} reached ${terminals.filter((t) => REACHED_CLASSES.includes(t.node.cls)).length} stop${terminals.filter((t) => REACHED_CLASSES.includes(t.node.cls)).length === 1 ? '' : 's'}, and ${terminals.filter((t) => t.node.cls === 'lost').length} path${terminals.filter((t) => t.node.cls === 'lost').length === 1 ? '' : 's'} ended early with the reason on the row.${lost > 0 ? `; ${fmtUsd(lost)} is unaccounted for (below the ${fmtUsd(thresholdUsd)} cut, past the ${MAX_DEPTH}-hop limit, or in a read that came back short)` : ''}. ${expandedCount} wallet${expandedCount === 1 ? '' : 's'} opened.`
         : `No path out of this wallet reached a stopping point inside ${MAX_DEPTH} hops. That is a limit of this read, not a finding about the wallet.`;
+    const snapshotLine = snapshot
+        ? ` ${truncatedReads.length} wallet${truncatedReads.length === 1 ? ' was' : 's were'} moving money faster than one read covers, so those rows are a snapshot of what that read returned and a second run can differ there. Each wallet opened is listed with what its read returned.`
+        : '';
     return {
         nodes: Object.values(nodes), edges, terminals, lanes, reached, outTotal, lost, thresholdUsd,
-        hops, expandedCount, unpriced, note, warns, partial,
+        hops, expandedCount, unpriced, note: note + snapshotLine, warns, partial,
+        reads, snapshot, fingerprint, requests: budget.used, timedOut,
     };
 }
